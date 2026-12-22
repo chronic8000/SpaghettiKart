@@ -35,7 +35,7 @@ The full guide, including what each error message means, is [docs/HOW-TO-PLAY-ON
 ### Building
 
 - Build `windows-arm64` with its pinned submodules as described in [docs/BUILDING.md](docs/BUILDING.md).
-- The `libultraship` submodule points to a fork ([gregoryjayuk/libultraship](https://github.com/gregoryjayuk/libultraship), branch `mk64-online-netplay`) that adds the renderer's focus region, an in-memory save for online sessions, the Metal shader fix and an optional window snapshot for tests.
+- The `libultraship` submodule points to a fork ([chronic8000/libultraship](https://github.com/chronic8000/libultraship), branch `windows-arm64`) that adds the renderer's focus region, an in-memory save for online sessions, the Metal shader fix, an optional window snapshot for tests, and the DirectX 11 startup-menu resize fix.
 - The online build id is stamped at build time from the last commit that touched code, so both players should build the same commit from a clean tree.
 - macOS: `tools/netplay/package-mac.sh` turns a Release build into a zip another Mac can open (no Nintendo data inside). Linux: `tools/netplay/linux/` holds a launcher for a packaged build.
 - `tools/netplay/localtest.py` runs two copies of the game against each other on one machine, driven by a test bot, and compares their per-frame state hashes.
