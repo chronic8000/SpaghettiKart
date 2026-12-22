@@ -1,16 +1,19 @@
 if(MSVC)
-  target_compile_options(${PROJECT_NAME} PRIVATE /fp:fast)
+  # Lockstep peers must round the same way on x64 and ARM64 (no FMA contraction).
+  target_compile_options(${PROJECT_NAME} PRIVATE /fp:strict)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE WIN32_LEAN_AND_MEAN)
 
-  if("${CMAKE_VS_PLATFORM_NAME}" STREQUAL "x64")
+  if(SK_WINDOWS_ARCH MATCHES "^(x64|arm64)$")
     target_compile_options(${PROJECT_NAME} PRIVATE
-      "$<$<CONFIG:Debug>:/w;/Od;/ZI>"
+      "$<$<CONFIG:Debug>:/w;/Od>"
+      "$<$<AND:$<CONFIG:Debug>,$<STREQUAL:${SK_WINDOWS_ARCH},x64>>:/ZI>"
       "$<$<CONFIG:Release>:/O2;/Oi;/Gy;/W3;/Zi>" /permissive- /MP
       ${DEFAULT_CXX_DEBUG_INFORMATION_FORMAT} ${DEFAULT_CXX_EXCEPTION_HANDLING})
     target_link_options(${PROJECT_NAME} PRIVATE
       "$<$<CONFIG:Debug>:/INCREMENTAL>"
       "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF;/INCREMENTAL:NO;/FORCE:MULTIPLE>"
       /MANIFEST:NO /DEBUG /SUBSYSTEM:WINDOWS)
-  elseif("${CMAKE_VS_PLATFORM_NAME}" STREQUAL "Win32")
+  elseif(SK_WINDOWS_ARCH STREQUAL "x86")
     target_compile_options(${PROJECT_NAME} PRIVATE
       "$<$<CONFIG:Release>:/O2;/Oi;/Gy>"
       /permissive-
@@ -36,7 +39,9 @@ else()
     -Wno-missing-field-initializers
     -Wno-parentheses
     -Wno-missing-braces
-    -ffast-math
+    -fno-fast-math
+    -ffp-contract=off
+    -fsigned-char
     -flto=auto
     -pipe)
   target_link_options(${PROJECT_NAME} PRIVATE -flto=auto)

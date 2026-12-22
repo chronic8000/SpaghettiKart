@@ -62,4 +62,23 @@ option(BUILD_MARIO_ARTIST "Build with Mario Artist support" OFF)
 # default until its non-NAudio build is fixed upstream.
 option(BUILD_NAUDIO "Build with NAudio support" ON)
 
-add_subdirectory(torch)
+set(SK_TORCH_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/torch")
+if(SK_WINDOWS_ARCH STREQUAL "arm64")
+  # The pinned Torch rejects ARM64 before checking the compiler. Adapt only
+  # its build script, keeping both the linked library and CLI on the same
+  # unmodified submodule sources. /ZI (Edit and Continue) is x86/x64-only.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SK_TORCH_SOURCE}/CMakeLists.txt")
+  file(READ "${SK_TORCH_SOURCE}/CMakeLists.txt" torch_build)
+  string(REPLACE "STREQUAL \"Win32\"" "MATCHES \"^(Win32|ARM64|arm64)$\"" torch_build "${torch_build}")
+  string(REPLACE "/ZI;" "/Zi;" torch_build "${torch_build}")
+  string(REPLACE "/O3;" "/O2;" torch_build "${torch_build}")
+  foreach(lib binarytools n64graphics)
+    string(REPLACE "add_subdirectory(\${CMAKE_CURRENT_SOURCE_DIR}/lib/${lib})"
+                   "add_subdirectory(\"\${CMAKE_CURRENT_SOURCE_DIR}/lib/${lib}\" lib/${lib})"
+                   torch_build "${torch_build}")
+  endforeach()
+  string(REPLACE "\${CMAKE_CURRENT_SOURCE_DIR}" "${SK_TORCH_SOURCE}" torch_build "${torch_build}")
+  set(SK_TORCH_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/torch-arm64")
+  file(CONFIGURE OUTPUT "${SK_TORCH_SOURCE}/CMakeLists.txt" CONTENT "${torch_build}" @ONLY)
+endif()
+add_subdirectory("${SK_TORCH_SOURCE}" "${CMAKE_CURRENT_BINARY_DIR}/torch")

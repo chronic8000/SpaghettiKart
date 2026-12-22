@@ -2063,17 +2063,10 @@ void func_8004C628(s32 arg0, s32 arg1, u32 arg2, u32 arg3, u8* texture) {
 }
 
 // non-matching
-void render_texture_tile_rgba32_block(s16 x, s16 y, u8* texture, u32 width, u32 height) {
-    UNUSED s32 remainingSize;
-    s32 currX;
-    s32 currY;
-    UNUSED u32 size;
-    UNUSED s32 tileHeight;
-    UNUSED s32 numTiles;
-    UNUSED s32 numTilesDup;
-
-    currX = x - (width / 2);
-    currY = y - (height / 2);
+static void render_scaled_rgba32_block(s16 x, s16 y, u8* texture, u32 width, u32 height, s32 drawWidth, s32 drawHeight) {
+    // Rectangle coordinates use quarter pixels, texture steps use ten fractional bits.
+    const s32 dsdx = (width * 1024 + drawWidth / 2) / drawWidth;
+    const s32 dtdy = (height * 1024 + drawHeight / 2) / drawHeight;
 
     gSPDisplayList(gDisplayListHead++, D_0D007EF8);
     gDPSetRenderMode(gDisplayListHead++, G_RM_XLU_SURF, G_RM_XLU_SURF2);
@@ -2081,17 +2074,41 @@ void render_texture_tile_rgba32_block(s16 x, s16 y, u8* texture, u32 width, u32 
     gDPLoadTextureTile(gDisplayListHead++, texture, G_IM_FMT_RGBA, G_IM_SIZ_32b, width, height, 0, 0, width - 1,
                        height - 1, 0, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
                        G_TX_NOLOD, G_TX_NOLOD);
-    gSPWideTextureRectangle(gDisplayListHead++, currX * 4, currY * 4, ((x + (width / 2)) << 2),
-                            ((y + (height / 2)) << 2), G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
+    gSPWideTextureRectangle(gDisplayListHead++, x * 4 - drawWidth * 2, y * 4 - drawHeight * 2,
+                            x * 4 + drawWidth * 2, y * 4 + drawHeight * 2, G_TX_RENDERTILE, 0, 0, dsdx, dtdy);
 
     gSPDisplayList(gDisplayListHead++, D_0D007EB8);
 }
 
+void render_texture_tile_rgba32_block(s16 x, s16 y, u8* texture, u32 width, u32 height) {
+    if (width && height) {
+        render_scaled_rgba32_block(x, y, texture, width, height, width, height);
+    }
+}
+
 void render_game_logo(s16 x, s16 y) {
-    int32_t height = 128;
-    int32_t width =
-        ResourceGetTexWidthByName(logo_mario_kart_64) * height / ResourceGetTexHeightByName(logo_mario_kart_64);
-    render_texture_tile_rgba32_block(x, y, (u8*) logo_mario_kart_64, width, height);
+    const u32 imageWidth = ResourceGetTexWidthByName(logo_mario_kart_64);
+    const u32 imageHeight = ResourceGetTexHeightByName(logo_mario_kart_64);
+    const u32 renderWidth = OTRGetGameRenderWidth();
+    const u32 renderHeight = OTRGetGameRenderHeight();
+    if (!imageWidth || !imageHeight || !renderWidth || !renderHeight) {
+        return;
+    }
+
+    // Fast3D maps the full replacement image onto the original 256x128 tile.
+    // Fit its destination in the title area using the render aspect, not the OS window.
+    const f32 maxWidth = 0.9f * SCREEN_HEIGHT * renderWidth / renderHeight;
+    f32 height = 128.0f;
+    f32 width = height * imageWidth / imageHeight;
+    if (width > maxWidth) {
+        height *= maxWidth / width;
+        width = maxWidth;
+    }
+    // Keep both texture steps representable as signed 5.10 fixed point.
+    if (width > 8.5f && height > 4.5f) {
+        render_scaled_rgba32_block(x, y, (u8*) logo_mario_kart_64, 256, 128, (s32) (width + 0.5f),
+                                   (s32) (height + 0.5f));
+    }
 }
 
 UNUSED void func_8004C91C(s32 arg0, s32 arg1, u8* texture, s32 arg3, s32 arg4, s32 arg5) {
@@ -3743,25 +3760,33 @@ void render_object_neon(s32 cameraId) {
     s32 objectIndex;
     Object* object;
 
+    // The fade flags are indexed by player screen, not by extra tour/free cameras.
+    if (cameraId < 4 && D_8018E838[cameraId] != 0) {
+        return;
+    }
     camera = &camera1[cameraId];
-    for (size_t i = 0; i < 10; i++) {
+    for (size_t i = 0; i < NUM_NEON_SIGNS; i++) {
         objectIndex = indexObjectList1[i];
-        if (D_8018E838[cameraId] == 0) {
-            object = &gObjectList[objectIndex];
-            FrameInterpolation_RecordOpenChild("neon_sign", TAG_OBJECT((objectIndex << 8) | (cameraId << 4) | i));
-            if ((object->state >= 2) && (is_obj_index_flag_status_inactive(objectIndex, 0x00080000) != 0) &&
-                (is_object_visible_on_camera(objectIndex, camera, 0x2AABU) != 0)) {
-                object->orientation[1] = angle_between_object_camera(objectIndex, camera);
-                rsp_set_matrix_transformation(object->pos, object->orientation, object->sizeScaling);
-                gSPDisplayList(gDisplayListHead++, D_0D007D78);
-                gDPLoadTLUT_pal256(gDisplayListHead++, object->activeTLUT);
-                rsp_load_texture((u8*) object->activeTexture, 64, 64);
-                gSPVertex(gDisplayListHead++, (uintptr_t) common_vtx_neon, 4, 0);
-                gSPDisplayList(gDisplayListHead++, common_rectangle_display);
-                gSPTexture(gDisplayListHead++, 1, 1, 0, G_TX_RENDERTILE, G_OFF);
-            }
-            FrameInterpolation_RecordCloseChild();
+        object = &gObjectList[objectIndex];
+        if (object->state < 2 || !is_obj_index_flag_status_inactive(objectIndex, 0x00080000)) {
+            continue;
         }
+        // The fixed 60-degree cone tests only the center of a 64-unit-wide billboard.
+        if (!is_object_visible_on_camera(objectIndex, camera, 0x2AABU) &&
+            !is_in_horizontal_view(camera->pos, object->pos, camera->rot[1], camera->fieldOfView,
+                                   32.0f * object->sizeScaling, CM_GetProps()->FarPersp)) {
+            continue;
+        }
+        FrameInterpolation_RecordOpenChild("neon_sign", TAG_OBJECT((objectIndex << 8) | (cameraId << 4) | i));
+        object->orientation[1] = angle_between_object_camera(objectIndex, camera);
+        rsp_set_matrix_transformation(object->pos, object->orientation, object->sizeScaling);
+        gSPDisplayList(gDisplayListHead++, D_0D007D78);
+        gDPLoadTLUT_pal256(gDisplayListHead++, object->activeTLUT);
+        rsp_load_texture((u8*) object->activeTexture, 64, 64);
+        gSPVertex(gDisplayListHead++, (uintptr_t) common_vtx_neon, 4, 0);
+        gSPDisplayList(gDisplayListHead++, common_rectangle_display);
+        gSPTexture(gDisplayListHead++, 1, 1, 0, G_TX_RENDERTILE, G_OFF);
+        FrameInterpolation_RecordCloseChild();
     }
 }
 

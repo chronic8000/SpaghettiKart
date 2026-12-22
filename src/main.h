@@ -179,6 +179,7 @@ extern s32 D_801502A0;
 extern s32 D_801502A4;
 extern u16* gPhysicalFramebuffers[];
 extern u16 gPortFramebuffers[3][SCREEN_WIDTH * SCREEN_HEIGHT];
+u16* request_jumbotron_frame(void);
 extern uintptr_t gPhysicalZBuffer;
 extern Mat4 sBillBoardMtx;
 

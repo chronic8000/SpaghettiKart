@@ -9,7 +9,7 @@
  * @param camera
  * @param item_box
  */
-void render_actor_item_box(Camera* camera, struct ItemBox* item_box) {
+void render_actor_item_box(Camera* camera, struct ItemBox* item_box, size_t actorIdx) {
     UNUSED s32 pad[2];
     Vec3f someVec1;
     Vec3f someVec2;
@@ -26,12 +26,6 @@ void render_actor_item_box(Camera* camera, struct ItemBox* item_box) {
     f32 temp_f2;
     f32 temp_f2_2;
     f32 someMultiplier;
-
-    size_t actorIdx = CM_FindActorIndex((struct Actor*)item_box);
-    if (-1 == (s32) actorIdx) {
-        printf("[render_actor_item_box] Could not find item box for FI, skipping!\n");
-        return;
-    }
 
     u32 uniqueIdentifier = TAG_ITEM_ADDR((actorIdx << 4) | (camera - cameras));
 

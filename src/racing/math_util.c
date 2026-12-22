@@ -9,6 +9,7 @@
 #include "memory.h"
 #include "engine/Matrix.h"
 #include "port/Game.h"
+#include "port/Engine.h"
 #include <port/interpolation/FrameInterpolation.h>
 #include <port/interpolation/matrix.h>
 s32 D_802B91C0[2] = { 13, 13 };
@@ -1079,6 +1080,24 @@ s32 is_visible_between_angle(u16 arg0, u16 arg1, u16 arg2) {
         }
     }
     return 1;
+}
+
+// Horizontal bounds for camera-facing sprites. guPerspective uses the split viewport's
+// aspect, then Fast3D corrects clip X from the original 4:3 display to the output aspect.
+bool is_in_horizontal_view(Vec3f cameraPos, Vec3f objectPos, u16 yaw, f32 verticalFov, f32 halfWidth, f32 maxDepth) {
+    const f32 dx = objectPos[0] - cameraPos[0];
+    const f32 dz = objectPos[2] - cameraPos[2];
+    const f32 sinYaw = sins(yaw);
+    const f32 cosYaw = coss(yaw);
+    const f32 depth = dx * sinYaw + dz * cosYaw;
+    if (depth <= 0.0f || depth > maxDepth) {
+        return false;
+    }
+    const f32 aspect = gScreenAspect * OTRGetAspectRatio() / (4.0f / 3.0f);
+    const f32 halfFov = verticalFov * (M_PI / 360.0f);
+    const f32 extent = depth * aspect * sinf(halfFov) / cosf(halfFov) + halfWidth;
+    const f32 lateral = dx * cosYaw - dz * sinYaw;
+    return lateral >= -extent && lateral <= extent;
 }
 
 /**

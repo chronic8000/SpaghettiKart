@@ -2,6 +2,61 @@
 
 ## Windows
 
+### Online: ARM64 and x64
+
+Use Visual Studio 2022 or 2026 with Desktop development with C++, the Windows
+SDK, the ARM64 **and** x64 MSVC tools, CMake, vcpkg, Python and Git. In a
+Developer PowerShell at the repository root, use separate build trees:
+
+```powershell
+git submodule sync -- libultraship torch
+git submodule update --init --recursive libultraship torch
+$generator = "Visual Studio 18 2026" # or "Visual Studio 17 2022"
+foreach ($arch in "ARM64", "x64") {
+    $triplet = $arch.ToLower() + "-windows-static"
+    cmake -S . -B "build/$arch" -G $generator -A $arch `
+        "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+        "-DVCPKG_TARGET_TRIPLET=$triplet" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+    if ($LASTEXITCODE) { throw "Configure failed for $arch" }
+    cmake --build "build/$arch" --config Release --target Spaghettify --parallel 4
+    if ($LASTEXITCODE) { throw "Build failed for $arch" }
+}
+```
+
+Generate the platform-independent engine archive once **on a runnable host
+target** (`cmake --build build/x64 --config Release --target GenerateO2R`),
+then copy `build/x64/spaghetti.o2r` to each `Release` directory. The executable
+stages `config.yml`, `yamls` and `meta` there. Do not package the ROM, `mk64.o2r`,
+HD mods, config overrides or saves. Build both peers from the same checkout;
+`netplay_build_id.h` must agree in both build trees. See [online play](HOW-TO-PLAY-ONLINE.md).
+
+For a local interoperability test, prepare **separate disposable** profiles in
+both Release directories, each containing the engine archive and the same local
+game data and mods. The direct test does not publish a room code:
+
+```powershell
+$env:SK_PROFILE_FRAMES = "1"
+python tools/netplay/localtest.py --host-exe build/ARM64/Release/Spaghettify.exe `
+  --join-exe build/x64/Release/Spaghettify.exe --frames 1800 --require-race
+Remove-Item Env:SK_PROFILE_FRAMES
+```
+
+Reverse the executables and use `--extra "--bot-mode vs"` or `--extra "--bot-mode battle"`
+for additional coverage. `--require-race` checks for at least 30 active race
+frames in addition to comparing every state hash. Inspect `runs/*.hash` for race
+progress. With `SK_PROFILE_FRAMES` set, `[pacing]` in the game logs reports
+render throughput and frame-time percentiles every 300 frames. This includes
+vsync and waits for the other machine, not just GPU work. For the native mixer test, run in
+an ARM64 developer shell:
+
+```powershell
+cl /O2 /std:c11 /Iinclude /Isrc /Ilibultraship/include /Ilibultraship/include/libultraship `
+   /D_LANGUAGE_C /DF3DEX_GBI=1 /Fe:build/mixer_test.exe tests/mixer_arm64.c src/audio/mixer.c
+.\build\mixer_test.exe
+```
+
+### Traditional Windows setup
+
 Requires:
   * At least 8GB of RAM (machines with 4GB have seen complier failures)
   * Visual Studio 2022 Community Edition with the C++ feature set

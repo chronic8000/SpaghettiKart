@@ -85,13 +85,18 @@ void func_8001F9E4(Player* player, Camera* camera, s8 screenId) {
     s32 sp2C;
     UNUSED s32 pad2;
 
-    get_player_index_for_player(player);
     func_8001F980(&sp30, &sp2C);
 
     player->unk_002 &= ~(UNK_002_UNKNOWN_0x2 << (screenId * 4));
     player->unk_002 &= ~(SIDE_OF_KART << (screenId * 4));
 
-    if (check_player_camera_collision(player, camera, (f32) (D_80165578 + sp30), (f32) (D_8016557A + sp2C)) == 1) {
+    // The legacy triangle places its far corners at drawDistance, shortening the
+    // centerline to drawDistance * cos(halfAngle). Cover the visible gap without
+    // expanding the separate shadow, particle or animation-update ranges.
+    const f32 drawDistance = (f32) (D_80165578 + sp30);
+    if (check_player_camera_collision(player, camera, drawDistance, (f32) (D_8016557A + sp2C)) ||
+        (gGamestate == RACING && is_in_horizontal_view(camera->pos, player->pos, camera->rot[1], camera->fieldOfView,
+                                                      player->boundingBoxSize, drawDistance))) {
         player->unk_002 |= UNK_002_UNKNOWN_0x2 << (screenId * 4);
     }
     if (check_player_camera_collision(player, camera, (f32) D_80165580, (f32) D_80165582) == 1) {

@@ -612,11 +612,13 @@ bool camera_interpolation = true;
 
 void FrameInterpolation_ShouldInterpolateFrame(bool shouldInterpolate) {
     camera_interpolation = shouldInterpolate;
-    is_recording = shouldInterpolate;
+    is_recording = shouldInterpolate && GameEngine::GetInterpolationFPS() != 30;
 }
 
 bool check_if_recording() {
-    return (is_recording && GameEngine::GetInterpolationFPS() != 30);
+    // Use the same decision for every open, transform and close in this frame.
+    // Querying FPS here repeatedly reads CVars and can query the display refresh rate.
+    return is_recording;
 }
 
 void FrameInterpolation_StartRecord(void) {
@@ -630,9 +632,7 @@ void FrameInterpolation_StartRecord(void) {
         is_recording = false;
         return;
     }
-    if (GameEngine::GetInterpolationFPS() != 30) {
-        is_recording = true;
-    }
+    is_recording = GameEngine::GetInterpolationFPS() != 30;
 }
 
 void FrameInterpolation_StopRecord(void) {

@@ -50,7 +50,7 @@ jobs:
     strategy:
       matrix:
         config: [Release, Debug]
-        arch: [x64, Win32]
+        arch: [x64, Win32, ARM64]
     steps:
       - uses: actions/checkout@v4
         with:

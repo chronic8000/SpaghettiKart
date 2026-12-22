@@ -13,19 +13,19 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #endif
 
-#ifndef __clang__
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("unroll-loops")
 #endif
 
-#if defined(__SSE2__) || defined(__aarch64__)
+#if defined(_M_ARM64)
+#include <arm64_neon.h>
+#elif defined(__SSE2__) || defined(__aarch64__)
 #define SSE2_AVAILABLE
-#else
-#pragma message("Warning: SSE2 support is not available. Code will not compile")
 #endif
 
-#if defined(__SSE2__)
+#if defined(SSE2_AVAILABLE) && defined(__SSE2__)
 #include <emmintrin.h>
-#elif defined(__aarch64__)
+#elif defined(SSE2_AVAILABLE)
 #include "sse2neon.h"
 #endif
 
@@ -698,6 +698,27 @@ void aMixImpl(int16_t gain, uint16_t in_addr, uint16_t out_addr, uint16_t count)
     int16_t* out = BUF_S16(out_addr);
     int i;
     int32_t sample;
+
+#if defined(_M_ARM64)
+    // Keep the scalar order for overlapping DMEM with a dependency inside a vector.
+    if (out <= in || out - in >= 8) {
+        for (; nbytes > 0; nbytes -= 16, in += 8, out += 8) {
+            int16x8_t src = vld1q_s16(in);
+            int16x8_t dst = vld1q_s16(out);
+            if (gain == INT16_MIN) {
+                vst1q_s16(out, vqsubq_s16(dst, src));
+            } else {
+                int32x4_t lo = vmull_n_s16(vget_low_s16(dst), 0x7fff);
+                int32x4_t hi = vmull_n_s16(vget_high_s16(dst), 0x7fff);
+                lo = vmlal_n_s16(lo, vget_low_s16(src), gain);
+                hi = vmlal_n_s16(hi, vget_high_s16(src), gain);
+                // Round, shift and saturate in the same order as clamp16 below.
+                vst1q_s16(out, vcombine_s16(vqrshrn_n_s32(lo, 15), vqrshrn_n_s32(hi, 15)));
+            }
+        }
+        return;
+    }
+#endif
 
     if (gain == -0x8000) {
         while (nbytes > 0) {

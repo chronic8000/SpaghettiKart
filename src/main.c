@@ -9,6 +9,7 @@
 #include "racing/framebuffer_effects.h"
 
 #include "profiler.h"
+#include "port/netplay/NetplayGame.h"
 #include "main.h"
 #include "racing/memory.h"
 #include "menus.h"
@@ -134,6 +135,13 @@ s32 D_801502A0;
 s32 D_801502A4;
 u16* gPhysicalFramebuffers[3];
 u16 gPortFramebuffers[3][SCREEN_WIDTH * SCREEN_HEIGHT];
+static bool sJumbotronRequested;
+
+u16* request_jumbotron_frame(void) {
+    sJumbotronRequested = true;
+    return gPortFramebuffers[(sRenderedFramebuffer + 2) % 3];
+}
+
 uintptr_t gPhysicalZBuffer;
 UNUSED u32 D_801502B8;
 UNUSED u32 D_801502BC;
@@ -395,6 +403,7 @@ void read_controllers(void) {
     osContStartReadData(&gSIEventMesgQueue);
     // osRecvMesg(&gSIEventMesgQueue, &msg, OS_MESG_BLOCK);
     osContGetReadData(gControllerPads);
+    Netplay_ExchangeControllerPads(gControllerPads);
     update_controller(0);
     update_controller(1);
     update_controller(2);
@@ -801,10 +810,12 @@ void race_logic_loop(void) {
 #if DVDL
     display_dvdl();
 #endif
-    // Copies after all the main rendering is complete. This is accurate to hardware.
-    // This means things like jumbotron will have the pause menu rendered in it.
-    // To avoid that, this line can be moved above func_800591B4.
-    FB_WriteFramebufferSliceToCPU(&gDisplayListHead, gPortFramebuffers[sRenderingFramebuffer], true);
+    // GPU readback synchronizes the render thread with the GPU. Only the
+    // single-player jumbotrons consume this copy, including the pause menu.
+    if (sJumbotronRequested || Netplay_WantsSnapshots()) {
+        FB_WriteFramebufferSliceToCPU(&gDisplayListHead, gPortFramebuffers[sRenderingFramebuffer], true);
+        sJumbotronRequested = false;
+    }
     gDPFullSync(gDisplayListHead++);
     gSPEndDisplayList(gDisplayListHead++);
 
@@ -1156,6 +1167,7 @@ void thread5_game_loop(void) {
 }
 
 void thread5_iteration(void) {
+    Netplay_OnFrameStart();
     func_800CB2C4();
     calculate_delta_time();
 #ifdef TARGET_N64
@@ -1163,7 +1175,7 @@ void thread5_iteration(void) {
         func_800CB2C4();
     }
 #endif
-    if (GfxDebuggerIsDebugging()) {
+    if (GfxDebuggerIsDebugging() && !Netplay_IsSessionMode()) {
         Graphics_PushFrame(gGfxPool->gfxPool);
         return;
     }
@@ -1181,6 +1193,7 @@ void thread5_iteration(void) {
 
     // call_render_hook();
 
+    Netplay_UpdateRenderFocus();
     end_master_display_list();
     display_and_vsync();
 }

@@ -81,7 +81,13 @@ void RaceManager::BeginPlay() {
         if ((gGamestate != CREDITS_SEQUENCE) && (gModeSelection != BATTLE)) {
             if (track->bSpawnFinishline) {
                 if (track->FinishlineSpawnPoint.has_value()) {
-                    AFinishline* finishline = AFinishline::Spawn(track->FinishlineSpawnPoint.value(), IRotator(0, 0, 0));
+                    // Track overrides are unmirrored road coordinates. Resolve mirror mode at race start;
+                    // AFinishline applies the model's vertical offset just as it does for path points.
+                    FVector finish = track->FinishlineSpawnPoint.value();
+                    if (gIsMirrorMode) {
+                        finish.x = -finish.x;
+                    }
+                    AFinishline* finishline = AFinishline::Spawn(finish, IRotator(0, 0, 0));
                     finishline->bIsFinishline = true;
                 } else {
                     AFinishline* finishline = AFinishline::Spawn();

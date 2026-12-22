@@ -10,7 +10,7 @@
  * @param camera
  * @param fakeItemBox
  */
-void render_actor_fake_item_box(Camera* camera, struct FakeItemBox* fakeItemBox) {
+void render_actor_fake_item_box(Camera* camera, struct FakeItemBox* fakeItemBox, size_t actorIdx) {
     Vec3s someRot;
     UNUSED s32 pad[3];
     Vec3f someVec;
@@ -25,15 +25,7 @@ void render_actor_fake_item_box(Camera* camera, struct FakeItemBox* fakeItemBox)
     f32 temp_f2_2;
     f32 someMultiplier;
 
-    size_t actorIdx = CM_FindActorIndex((struct Actor*)fakeItemBox);
-    if (-1 == (s32) actorIdx) {
-        printf("[render_actor_fake_item_box] Could not find fake item box for FI, skipping!\n");
-        return;
-    }
-
     u32 uniqueIdentifier = TAG_ITEM_ADDR((actorIdx << 4) | (camera - cameras));
-
-    FrameInterpolation_RecordOpenChild("fake_item_box", uniqueIdentifier);
 
     if (is_within_render_distance(camera->pos, fakeItemBox->pos, camera->rot[1], 2500.0f, camera->fieldOfView,
                                   1000000.0f) < 0 &&
@@ -51,6 +43,7 @@ void render_actor_fake_item_box(Camera* camera, struct FakeItemBox* fakeItemBox)
     }
 
     actor_rendered(camera, (struct Actor*) fakeItemBox);
+    FrameInterpolation_RecordOpenChild("fake_item_box", uniqueIdentifier);
     someRot[0] = 0;
     someRot[1] = fakeItemBox->rot[1];
     someRot[2] = 0;

@@ -644,13 +644,13 @@ void func_80298D10(void) {
 
 void render_palm_trees(Camera* camera, Mat4 arg1) {
     struct UnkActorSpawnData* var_s1 = (struct UnkActorSpawnData*) LOAD_ASSET(d_course_dks_jungle_parkway_tree_spawn);
+    const struct UnkActorSpawnData* firstTree = var_s1;
     UNUSED s32 pad;
     Vec3f spD4;
     f32 var_f22;
     Mat4 sp90;
     Vec3s sp88 = { 0, 0, 0 };
     s32 test;
-    size_t i = 0;
 
     if (gGamestate == CREDITS_SEQUENCE) {
         var_f22 = 9000000.0f;
@@ -685,7 +685,9 @@ void render_palm_trees(Camera* camera, Mat4 arg1) {
             var_s1++;
             continue;
         }
-        FrameInterpolation_RecordOpenChild("render_palm_tree", TAG_ITEM_ADDR((i << 4) | (camera - cameras)));
+        // Visibility changes must not shift the interpolation keys of later trees.
+        const size_t spawnIndex = var_s1 - firstTree;
+        FrameInterpolation_RecordOpenChild("render_palm_tree", TAG_ITEM_ADDR((spawnIndex << 4) | camera->cameraId));
 
         test &= 0xF;
         test = (s16) test;
@@ -727,7 +729,6 @@ void render_palm_trees(Camera* camera, Mat4 arg1) {
         }
         // @port Pop the transform id.
         FrameInterpolation_RecordCloseChild();
-        i++;
     }
 }
 
@@ -739,14 +740,6 @@ void render_actor_shell(Camera* camera, Mat4 matrix, struct ShellActor* shell) {
     u16 index;
     char* phi_t3;
     bool reverseShell = false;
-
-    size_t actorIdx = CM_FindActorIndex((struct Actor*)shell);
-    if ((size_t) -1 == actorIdx) {
-        printf("[render_actor_shell] Could not find actor index for FI, skipping!\n");
-        return;
-    }
-
-    FrameInterpolation_RecordOpenChild("shell", TAG_ITEM_ADDR(((actorIdx << 4) | (camera - cameras))));
 
     f32 temp_f0 =
         is_within_render_distance(camera->pos, shell->pos, camera->rot[1], 0, camera->fieldOfView, 490000.0f);
@@ -786,8 +779,11 @@ void render_actor_shell(Camera* camera, Mat4 matrix, struct ShellActor* shell) {
     matrix[3][1] = (shell->pos[1] - shell->boundingBoxSize) + 1.0f;
     matrix[3][2] = shell->pos[2];
 
+    // The caller already scopes by actor and viewport. Keep the shell separate from its optional shadow.
+    FrameInterpolation_RecordOpenChild("shell", shell->type);
     maxObjectsReached = render_set_position(matrix, 0) == 0;
     if (maxObjectsReached) {
+        FrameInterpolation_RecordCloseChild();
         return;
     }
 
@@ -2326,9 +2322,10 @@ void render_item_boxes(ScreenContext* arg0) {
     Camera* camera = arg0->camera;
     struct Actor* actor;
     size_t i;
+    const size_t actorCount = CM_GetActorSize();
     D_8015F8DC = 0;
 
-    for (i = 0; i < CM_GetActorSize(); i++) {
+    for (i = 0; i < actorCount; i++) {
         actor = CM_GetActor(i);
 
         if (actor->flags == 0) {
@@ -2337,13 +2334,11 @@ void render_item_boxes(ScreenContext* arg0) {
 
         switch (actor->type) {
             case ACTOR_FAKE_ITEM_BOX:
-                render_actor_fake_item_box(camera, (struct FakeItemBox*) actor);
+                render_actor_fake_item_box(camera, (struct FakeItemBox*) actor, i);
                 break;
             case ACTOR_ITEM_BOX:
-                render_actor_item_box(camera, (struct ItemBox*) actor);
-                break;
             case ACTOR_HOT_AIR_BALLOON_ITEM_BOX:
-                render_actor_item_box(camera, (struct ItemBox*) actor);
+                render_actor_item_box(camera, (struct ItemBox*) actor, i);
                 break;
         }
     }
@@ -2354,6 +2349,7 @@ void render_course_actors(ScreenContext* screen) {
     u16 pathCounter = screen->pathCounter;
     UNUSED s32 pad[12];
     size_t i;
+    const size_t actorCount = CM_GetActorSize();
 
     struct Actor* actor;
     UNUSED Vec3f sp4C = { 0.0f, 5.0f, 10.0f };
@@ -2384,10 +2380,12 @@ void render_course_actors(ScreenContext* screen) {
     }
     D_8015F8E0 = 0;
 
-    for (i = 0; i < CM_GetActorSize(); i++) {
+    for (i = 0; i < actorCount; i++) {
         actor = CM_GetActor(i);
 
-        if (actor->flags == 0) {
+        // Item boxes have their own pass and interpolation scopes.
+        if (actor->flags == 0 || actor->type == ACTOR_ITEM_BOX || actor->type == ACTOR_HOT_AIR_BALLOON_ITEM_BOX ||
+            actor->type == ACTOR_FAKE_ITEM_BOX) {
             continue;
         }
 

@@ -63,24 +63,6 @@ else()
     set(VCPKG_FALLBACK_ROOT ${CMAKE_CURRENT_BINARY_DIR}/.vcpkg CACHE STRING  "vcpkg configuration directory to use if vcpkg was not installed on the system before")
 endif()
 
-# On Windows, Vcpkg defaults to x86, even on x64 systems. If we're 
-# doing a 64-bit build, we need to fix that.
-if (WIN32)
-
-    # Since the compiler checks haven't run yet, we need to figure
-    # out the value of CMAKE_SIZEOF_VOID_P ourselfs
-
-    include(CheckTypeSize)
-    enable_language(C)
-    check_type_size("void*" SIZEOF_VOID_P BUILTIN_TYPES_ONLY)
-    
-    if (SIZEOF_VOID_P EQUAL 8)
-        message(STATUS "Using Vcpkg triplet 'x64-windows'")
-        
-        set(VCPKG_TRIPLET x64-windows)
-    endif()
-endif()
-
 if(NOT DEFINED VCPKG_ROOT)
     if(NOT DEFINED ENV{VCPKG_ROOT})
 	    set(VCPKG_ROOT ${VCPKG_FALLBACK_ROOT})
@@ -121,10 +103,14 @@ macro(_install_or_update_vcpkg)
         # If a reproducible build is desired (and potentially old libraries are # ok), uncomment the
         # following line and pin the vcpkg repository to a specific githash.
         # execute_process(COMMAND git checkout 745a0aea597771a580d0b0f4886ea1e3a94dbca6 WORKING_DIRECTORY ${VCPKG_ROOT})
-    else()
+    elseif(DEFINED ENV{VCPKG_AUTO_UPDATE})
         # The following command has no effect if the vcpkg repository is in a detached head state.
         message(STATUS "Auto-updating vcpkg in ${VCPKG_ROOT}")
         execute_process(COMMAND git pull WORKING_DIRECTORY ${VCPKG_ROOT})
+    else()
+        # mk64-online: no implicit update. A moved vcpkg changes every port's ABI hash and rebuilds all
+        # dependencies (40 minutes on a small Linux box) on every reconfigure. Set VCPKG_AUTO_UPDATE to opt in.
+        message(STATUS "Using vcpkg in ${VCPKG_ROOT} as is")
     endif()
 
     if(NOT EXISTS ${VCPKG_ROOT}/README.md)

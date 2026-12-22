@@ -100,8 +100,8 @@ WarioStadium::WarioStadium() {
     mCloudType = CloudType::STARS;
 
     FVector finish;
-    finish.x = (gIsMirrorMode != 0) ? 13 + 12.0f : 13 - 12.0f;
-    finish.y = (f32) (0 - 15);
+    finish.x = 13.0f - 12.0f;
+    finish.y = 0.0f;
     finish.z = -9;
 
     this->FinishlineSpawnPoint = finish;
@@ -227,21 +227,19 @@ void WarioStadium::CopyJumbotron(s32 ulx, s32 uly, s16 portionToDraw, u16* sourc
 }
 
 void WarioStadium::Draw(ScreenContext* arg0) {
-    s16 prevFrame;
 
     gSPTexture(gDisplayListHead++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
     gSPSetGeometryMode(gDisplayListHead++, G_SHADING_SMOOTH);
     gSPClearGeometryMode(gDisplayListHead++, G_LIGHTING);
 
-    // Invalidate Jumbotron textures so they update each frame
-    // This could be more efficient if we exposed the non-opcode based invalidation to be called
-    // inside copy_framebuffers_port
-    gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture68272C);
-    gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture682928);
-    gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture682B24);
-    gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture682D20);
-    gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture682F1C);
-    gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture683118);
+    if (gActiveScreenMode == SCREEN_MODE_1P) {
+        gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture68272C);
+        gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture682928);
+        gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture682B24);
+        gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture682D20);
+        gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture682F1C);
+        gSPInvalidateTexCache(gDisplayListHead++, (uintptr_t) gTexture683118);
+    }
 
     if (func_80290C20(arg0->camera) == 1) {
         gDPSetCombineMode(gDisplayListHead++, G_CC_SHADE, G_CC_SHADE);
@@ -266,12 +264,6 @@ void WarioStadium::Draw(ScreenContext* arg0) {
     D_800DC5DC = 88;
     D_800DC5E0 = 72;
     if (gActiveScreenMode == SCREEN_MODE_1P) {
-        prevFrame = (s16) sRenderedFramebuffer - 1;
-        if (prevFrame < 0) {
-            prevFrame = 2;
-        } else if (prevFrame >= 3) {
-            prevFrame = 0;
-        }
         currentScreenSection++;
         if (currentScreenSection >= 6) {
             currentScreenSection = 0;
@@ -281,7 +273,7 @@ void WarioStadium::Draw(ScreenContext* arg0) {
          * The jumbo television screen used to be split into six sections to fit into the n64's texture size
          * restrictions It isn't split into six sections anymore
          */
-        CopyJumbotron(D_800DC5DC, D_800DC5E0, currentScreenSection, (u16*) gPortFramebuffers[prevFrame]);
+        CopyJumbotron(D_800DC5DC, D_800DC5E0, currentScreenSection, request_jumbotron_frame());
     }
 }
 

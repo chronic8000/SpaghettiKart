@@ -14209,16 +14209,10 @@ typedef int ma_atomic_memory_order;
     }
     static MA_INLINE void ma_atomic_flag_clear_explicit(volatile ma_atomic_flag* dst, ma_atomic_memory_order order)
     {
-        #if defined(MA_ARM)
-        {
-            MA_ATOMIC_MSVC_ARM_INTRINSIC(dst, 0, order, _InterlockedExchange, ma_atomic_flag, long);
-        }
-        #else
-        {
-            (void)order;
-            _InterlockedExchange((volatile long*)dst, (long)0);
-        }
-        #endif
+        /* The MSVC ARM helper returns a value. Use the full-barrier exchange
+           for this void operation on all MSVC targets. */
+        (void)order;
+        (void)_InterlockedExchange((volatile long*)dst, (long)0);
     }
     static MA_INLINE ma_atomic_flag ma_atomic_flag_load_explicit(volatile const ma_atomic_flag* dst, ma_atomic_memory_order order)
     {

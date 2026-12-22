@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 3.16.0 FATAL_ERROR)
 
+# Manifest mode runs inside project(), before compiler detection. Select
+# static dependencies early for Visual Studio's ARM64 target.
+if(CMAKE_GENERATOR_PLATFORM MATCHES "^(ARM64|arm64)(,|$)")
+  set(VCPKG_TARGET_TRIPLET arm64-windows-static CACHE STRING "vcpkg target")
+  if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND NOT DEFINED ENV{CMAKE_TOOLCHAIN_FILE}
+     AND NOT DEFINED VCPKG_ROOT AND EXISTS "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+     AND (NOT DEFINED ENABLE_VCPKG OR ENABLE_VCPKG))
+    set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg toolchain")
+  endif()
+endif()
+
 # Set the project version and language
 project(
   Spaghettify
@@ -127,6 +138,17 @@ if(SPAGHETTIKART_IOS)
 endif()
 
 add_executable(${PROJECT_NAME} ${ALL_FILES})
+
+# Online play only pairs machines built from the same code. Floating point is strict (cmake/SetFlags.cmake), so a
+# Mac and a Linux build of one commit may play each other; the per-frame state hash catches any divergence.
+# The id is stamped at build time (every build), so a new commit needs no reconfigure.
+add_custom_target(NetplayBuildId
+  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/netplay_build_id.h
+          -P ${CMAKE_SOURCE_DIR}/cmake/NetplayBuildId.cmake
+  BYPRODUCTS ${CMAKE_BINARY_DIR}/netplay_build_id.h
+  VERBATIM)
+add_dependencies(${PROJECT_NAME} NetplayBuildId)
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_BINARY_DIR})
 target_include_directories(
   ${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
                           ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -233,7 +255,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
   # Torch's spdlog/fmt update, see the discussion on PR #712.
   ExternalProject_Add(TorchExternal
     PREFIX TorchExternal
-    SOURCE_DIR ${CMAKE_SOURCE_DIR}/torch
+    SOURCE_DIR "${SK_TORCH_SOURCE}"
     CMAKE_ARGS -DCMAKE_INSTALL_PREFIX=${CMAKE_BINARY_DIR}/torch
                -DCMAKE_PROJECT_INCLUDE=${CMAKE_SOURCE_DIR}/cmake/TorchExternalFixes.cmake
                -DUSE_STANDALONE=ON

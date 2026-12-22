@@ -1,13 +1,9 @@
-include(cmake/automate-vcpkg.cmake)
-
 if(WIN32)
-  if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-    set(VCPKG_TRIPLET x64-windows-static)
-    set(VCPKG_TARGET_TRIPLET x64-windows-static)
-  else()
-    set(VCPKG_TRIPLET x86-windows-static)
-    set(VCPKG_TARGET_TRIPLET x86-windows-static)
+  set(VCPKG_TRIPLET "${SK_WINDOWS_ARCH}-windows-static")
+  if(VCPKG_TOOLCHAIN AND NOT VCPKG_TARGET_TRIPLET STREQUAL VCPKG_TRIPLET)
+    message(FATAL_ERROR "Set -DVCPKG_TARGET_TRIPLET=${VCPKG_TRIPLET} in a clean build directory")
   endif()
+  set(VCPKG_TARGET_TRIPLET "${VCPKG_TRIPLET}")
 
   set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT ${PROJECT_NAME})
   set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_DEBUGGER_WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
@@ -24,7 +20,11 @@ elseif(UNIX AND NOT APPLE)
   set(VCPKG_TARGET_TRIPLET x64-linux)
 endif()
 
-vcpkg_bootstrap()
-# install package from vcpkg.json
-vcpkg_install_packages()
+# An explicit toolchain has already installed the manifest during project().
+# In particular, the vcpkg bundled with Visual Studio is not a git checkout.
+if(NOT VCPKG_TOOLCHAIN)
+  include(cmake/automate-vcpkg.cmake)
+  vcpkg_bootstrap()
+  vcpkg_install_packages()
+endif()
 

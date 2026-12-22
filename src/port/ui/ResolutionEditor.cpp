@@ -1,5 +1,6 @@
 #include "ResolutionEditor.h"
 #include <imgui.h>
+#include <iterator>
 #include <libultraship/libultraship.h>
 
 #include "UIWidgets.h"
@@ -50,8 +51,6 @@ const int default_pixelCount = 0; // Default combo list option
 const uint32_t minVerticalPixelCount = SCREEN_HEIGHT;
 const uint32_t maxVerticalPixelCount = 4320; // 18x native, or 8K TV resolution
 
-const unsigned short default_maxIntegerScaleFactor = 6; // Default size of Integer scale factor slider.
-
 enum messageType { MESSAGE_ERROR, MESSAGE_WARNING, MESSAGE_QUESTION, MESSAGE_INFO, MESSAGE_GRAY_75 };
 const ImVec4 messageColor[]{
     { 0.85f, 0.0f, 0.0f, 1.0f },  // MESSAGE_ERROR
@@ -64,12 +63,6 @@ static const float enhancementSpacerHeight = 19.0f;
 // Initialise update flags.
 static bool update[3];
 
-// Initialise integer scale bounds.
-static short max_integerScaleFactor = default_maxIntegerScaleFactor; // default value, which may or may not get
-                                                                     // overridden depending on viewport res
-
-static short integerScale_maximumBounds = 1; // can change when window is resized
-
 // Combo List defaults
 static int32_t item_aspectRatio;
 static int32_t item_pixelCount;
@@ -79,14 +72,31 @@ static float aspectRatioY;
 static int32_t verticalPixelCount;
 // Additional settings
 static bool showHorizontalResField;
-static int32_t horizontalPixelCount;
 // Disabling flags
 static bool disabled_everything;
 static bool disabled_pixelCount;
 
 using namespace UIWidgets;
 
+static int32_t GetAspectRatioPreset() {
+    const int32_t preset = CVarGetInteger(CVAR_PREFIX_ADVANCED_RESOLUTION ".UIComboItem.AspectRatio", -1);
+    if (aspectRatioPresetLabels.contains(preset)) {
+        return preset;
+    }
+    // A ratio supplied without a UI preset is custom. Otherwise follow the window.
+    return CVarGetFloat(CVAR_PREFIX_ADVANCED_RESOLUTION ".AspectRatioX", 0.0f) > 0.0f &&
+                   CVarGetFloat(CVAR_PREFIX_ADVANCED_RESOLUTION ".AspectRatioY", 0.0f) > 0.0f
+               ? default_aspectRatio
+               : 0;
+}
+
 void RegisterResolutionWidgets() {
+    // Fast3D otherwise falls back to forced 16:9 even when only "Enabled" is set.
+    // Register defaults before the first frame without replacing saved dimensions.
+    const int32_t preset = GetAspectRatioPreset();
+    CVarRegisterFloat(CVAR_PREFIX_ADVANCED_RESOLUTION ".AspectRatioX", aspectRatioPresetsX[preset]);
+    CVarRegisterFloat(CVAR_PREFIX_ADVANCED_RESOLUTION ".AspectRatioY", aspectRatioPresetsY[preset]);
+
     WidgetPath path = { "Settings", "Graphics", SECTION_COLUMN_2 };
 #ifdef __APPLE__
     mPortMenu
@@ -150,10 +160,6 @@ void RegisterResolutionWidgets() {
                 aspectRatioX = aspectRatioPresetsX[item_aspectRatio];
                 aspectRatioY = aspectRatioPresetsY[item_aspectRatio];
 
-                if (showHorizontalResField) {
-                    horizontalPixelCount = (verticalPixelCount / aspectRatioY) * aspectRatioX;
-                }
-
                 CVarSetFloat(CVAR_PREFIX_ADVANCED_RESOLUTION ".AspectRatioX", aspectRatioX);
                 CVarSetFloat(CVAR_PREFIX_ADVANCED_RESOLUTION ".AspectRatioY", aspectRatioY);
             }
@@ -163,7 +169,7 @@ void RegisterResolutionWidgets() {
         .Options(ComboboxOptions().ComboMap(aspectRatioPresetLabels));
     mPortMenu->AddWidget(path, "AspectRationCustom", WIDGET_CUSTOM).CustomFunction([](WidgetInfo& info) {
         // Hide aspect ratio input fields if using one of the presets.
-        if (item_aspectRatio == default_aspectRatio && !showHorizontalResField) {
+        if (!disabled_everything && item_aspectRatio == default_aspectRatio && !showHorizontalResField) {
             // Declare input interaction bools outside of IF statement to prevent Y field from disappearing.
             const bool input_X = ImGui::InputFloat("X", &aspectRatioX, 0.1f, 1.0f, "%.3f");
             const bool input_Y = ImGui::InputFloat("Y", &aspectRatioY, 0.1f, 1.0f, "%.3f");
@@ -173,9 +179,8 @@ void RegisterResolutionWidgets() {
                 update[UPDATE_aspectRatioY] = true;
             }
         } else if (showHorizontalResField) { // Show calculated aspect ratio
-            if (item_aspectRatio) {
-                auto gfx_current_game_window_viewport = GetInterpreter()->mGameWindowViewport;
-                auto gfx_current_dimensions = GetInterpreter()->mCurDimensions;
+            auto gfx_current_dimensions = GetInterpreter()->mCurDimensions;
+            if (item_aspectRatio && gfx_current_dimensions.height > 0) {
                 ImGui::Dummy({ 0, 2 });
                 const float resolvedAspectRatio = (float)gfx_current_dimensions.width / gfx_current_dimensions.height;
                 ImGui::Text("Aspect ratio: %.2f:1", resolvedAspectRatio);
@@ -496,32 +501,12 @@ void UpdateResolutionVars() {
         update[i] = false;
     }
 
-    // Initialise integer scale bounds.
-    short max_integerScaleFactor = default_maxIntegerScaleFactor; // default value, which may or may not get
-    // overridden depending on viewport res
-
-    short integerScale_maximumBounds = 1; // can change when window is resized
-    // This is mostly just for UX purposes, as Fit Automatically logic is part of LUS.
-    auto gfx_current_game_window_viewport = GetInterpreter()->mGameWindowViewport;
-    auto gfx_current_dimensions = GetInterpreter()->mCurDimensions;
-    if (((float)gfx_current_game_window_viewport.width / gfx_current_game_window_viewport.height) >
-        ((float)gfx_current_dimensions.width / gfx_current_dimensions.height)) {
-        // Scale to window height
-        integerScale_maximumBounds = gfx_current_game_window_viewport.height / gfx_current_game_window_viewport.height;
-    } else if (gfx_current_game_window_viewport.width) {
-        // Scale to window width
-        integerScale_maximumBounds = gfx_current_game_window_viewport.width / gfx_current_game_window_viewport.width;
-    }
-    // Lower-clamping maximum bounds value to 1 is no-longer necessary as that's accounted for in LUS.
-    // Letting it go below 1 in this Editor will even allow for checking if screen bounds are being exceeded.
-    if (default_maxIntegerScaleFactor < integerScale_maximumBounds) {
-        max_integerScaleFactor = integerScale_maximumBounds +
-                                 CVarGetInteger(CVAR_PREFIX_ADVANCED_RESOLUTION ".IntegerScale.ExceedBoundsBy", 0);
-    }
-
     // Combo List defaults
-    item_aspectRatio = CVarGetInteger(CVAR_PREFIX_ADVANCED_RESOLUTION ".UIComboItem.AspectRatio", 3);
+    item_aspectRatio = GetAspectRatioPreset();
     item_pixelCount = CVarGetInteger(CVAR_PREFIX_ADVANCED_RESOLUTION ".UIComboItem.PixelCount", default_pixelCount);
+    if (item_pixelCount < 0 || item_pixelCount >= std::size(pixelCountPresets)) {
+        item_pixelCount = default_pixelCount;
+    }
     // Stored Values for non-UIWidgets elements
     aspectRatioX = CVarGetFloat(CVAR_PREFIX_ADVANCED_RESOLUTION ".AspectRatioX", aspectRatioPresetsX[item_aspectRatio]);
     aspectRatioY = CVarGetFloat(CVAR_PREFIX_ADVANCED_RESOLUTION ".AspectRatioY", aspectRatioPresetsY[item_aspectRatio]);
@@ -529,7 +514,6 @@ void UpdateResolutionVars() {
         CVarGetInteger(CVAR_PREFIX_ADVANCED_RESOLUTION ".VerticalPixelCount", pixelCountPresets[item_pixelCount]);
     // Additional settings
     showHorizontalResField = false;
-    horizontalPixelCount = (verticalPixelCount / aspectRatioY) * aspectRatioX;
     // Disabling flags
     disabled_everything = !CVarGetInteger(CVAR_PREFIX_ADVANCED_RESOLUTION ".Enabled", 0);
     disabled_pixelCount = !CVarGetInteger(CVAR_PREFIX_ADVANCED_RESOLUTION ".VerticalResolutionToggle", 0);

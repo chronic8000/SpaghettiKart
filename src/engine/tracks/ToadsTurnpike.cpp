@@ -105,8 +105,8 @@ ToadsTurnpike::ToadsTurnpike() {
     mCloudType = CloudType::STARS;
 
     FVector finish;
-    finish.x = -38.0f * xOrientation;
-    finish.y = (f32) (0 - 15);
+    finish.x = -38.0f;
+    finish.y = 0.0f;
     finish.z = 16;
 
     this->FinishlineSpawnPoint = finish;

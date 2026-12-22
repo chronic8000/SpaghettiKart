@@ -69,6 +69,7 @@ void func_802B7F7C(Vec3f, Vec3f, Vec3s);
 f32 sins(u16);
 f32 coss(u16);
 s32 is_visible_between_angle(u16, u16, u16);
+bool is_in_horizontal_view(Vec3f cameraPos, Vec3f objectPos, u16 yaw, f32 verticalFov, f32 halfWidth, f32 maxDepth);
 f32 is_within_render_distance(Vec3f, Vec3f, u16, f32, f32, f32);
 
 extern s32 D_802B91C0[];

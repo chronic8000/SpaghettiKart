@@ -1,5 +1,9 @@
 #include "Engine.h"
+#include "port/netplay/NetplayGame.h"
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdlib>
 #include "ship/utils/StringHelper.h"
 #include "GameExtractor.h"
@@ -345,7 +349,11 @@ int GameEngine::ShowYesNoBox(const char* title, const char* box) {
     boxData.message = box;
     boxData.title = title;
     boxData.buttons = buttons;
-    SDL_ShowMessageBox(&boxData, &ret);
+    if (SDL_ShowMessageBox(&boxData, &ret) != 0) {
+        // No dialog possible (e.g. Wayland without zenity): log the question and take the default answer, Yes.
+        SPDLOG_WARN("{}: {} (no dialog available, answering Yes)", title, box);
+        ret = IDYES;
+    }
 #endif
     return ret;
 }
@@ -381,7 +389,10 @@ void GameEngine::StartFrame() const {
 
     switch (dwScancode) {
         case KbScancode::LUS_KB_TAB: {
-            // Toggle HD Assets
+            // Toggle HD Assets. Not online: collision is built from the same display lists.
+            if (Netplay_IsSessionMode()) {
+                break;
+            }
             CVarSetInteger("gEnhancements.Mods.AlternateAssets", !CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0));
             break;
         }
@@ -399,6 +410,29 @@ void GameEngine::StartFrame() const {
 //     Instance->context->GetWindow()->MainLoop(run_one_game_iter);
 // }
 
+// Completed render iterations, including pacing and network waits, not GPU execution time.
+static void SampleFramePacing() {
+    using Clock = std::chrono::steady_clock;
+    static std::array<double, 300> intervals;
+    static size_t count = 0;
+    static Clock::time_point last;
+    const auto now = Clock::now();
+    if (last != Clock::time_point{}) {
+        intervals[count++] = std::chrono::duration<double, std::milli>(now - last).count();
+    }
+    last = now;
+    if (count == intervals.size()) {
+        std::sort(intervals.begin(), intervals.end());
+        double total = 0;
+        for (double ms : intervals) {
+            total += ms;
+        }
+        SPDLOG_INFO("[pacing] 300 frames: {:.1f} fps, median {:.1f} ms, p95 {:.1f} ms, max {:.1f} ms",
+                    1000.0 * count / total, intervals[149], intervals[284], intervals.back());
+        count = 0;
+    }
+}
+
 void GameEngine::RunCommands(Gfx* pool, const std::vector<std::unordered_map<Mtx*, MtxF>>& mtx_replacements) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
 
@@ -406,7 +440,11 @@ void GameEngine::RunCommands(Gfx* pool, const std::vector<std::unordered_map<Mtx
         return;
     }
 
-    auto interpreter = wnd->GetInterpreterWeak().lock().get();
+    auto interpreter = wnd->GetInterpreterWeak().lock();
+    if (!interpreter) {
+        return;
+    }
+    static const bool profileFrames = std::getenv("SK_PROFILE_FRAMES") != nullptr;
 
     // Process window events for resize, mouse, keyboard events
     wnd->HandleEvents();
@@ -416,6 +454,9 @@ void GameEngine::RunCommands(Gfx* pool, const std::vector<std::unordered_map<Mtx
     for (const auto& mtxStack : mtx_replacements) {
         wnd->DrawAndRunGraphicsCommands(pool, mtxStack);
         interpreter->mInterpolationIndex++;
+        if (profileFrames) {
+            SampleFramePacing();
+        }
     }
 
     bool curAltAssets = CVarGetInteger("gEnhancements.Mods.AlternateAssets", 0);
@@ -433,7 +474,8 @@ void GameEngine::RunCommands(Gfx* pool, const std::vector<std::unordered_map<Mtx
  */
 void GameEngine::ProcessGfxCommands(Gfx* pool) {
     std::vector<std::unordered_map<Mtx*, MtxF>> mtx_replacements;
-    int target_fps = GameEngine::Instance->GetInterpolationFPS();
+    const int displayFps = GetInterpolationFPS();
+    int target_fps = displayFps;
     if (CVarGetInteger("gModifyInterpolationTargetFPS", 0)) {
         target_fps = CVarGetInteger("gInterpolationTargetFPS", 60);
     }
@@ -469,7 +511,7 @@ void GameEngine::ProcessGfxCommands(Gfx* pool) {
 
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
     if (wnd != nullptr) {
-        wnd->SetTargetFps(GetInterpolationFPS());
+        wnd->SetTargetFps(displayFps);
         wnd->SetMaximumFrameLatency(1);
     }
     RunCommands(pool, mtx_replacements);
